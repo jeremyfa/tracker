@@ -1,0 +1,6 @@
+-cp ../src
+-cp src
+-D tracker_no_default_backend
+-main Tests
+-lib hxnodejs
+--js out/tests.js
