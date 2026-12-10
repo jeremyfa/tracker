@@ -127,15 +127,16 @@ class Utils {
 
         // TODO handle corrupted saves?
 
+        var pos = 0;
         while (true) {
-            var colonIndex = rawData.indexOf(':');
+            var colonIndex = rawData.indexOf(':', pos);
             if (colonIndex == -1) break;
 
-            var len = Std.parseInt(rawData.substr(0, colonIndex));
+            var len = Std.parseInt(rawData.substring(pos, colonIndex));
             var dataPart:String = rawData.substr(colonIndex + 1, len);
             changesetData.push(dataPart);
 
-            rawData = rawData.substr(colonIndex + 1 + len);
+            pos = colonIndex + 1 + len;
         }
 
         // Reconstruct the mapping

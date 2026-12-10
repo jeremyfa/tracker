@@ -36,6 +36,7 @@ class Tests {
         run('compaction only happens after an append', compactionTiming);
         run('decoding: records, order and what is ignored', decoding);
         run('decoding: a save cut in the middle of a record', decodingTruncated);
+        run('decoding: same result as the loop that copied the rest of the text', decodingSameAsBefore);
         run('save: files written by an append and by a compaction', saveWrites);
         run('save: load from a key', saveThenLoad);
         run('save: falls back on the second id and reports a missing save', saveFallbacks);
@@ -353,6 +354,147 @@ class Tests {
         final second = watch.changesets[1].data;
         final upToSecond = Utils.encodeChangesetData(first) + Utils.encodeChangesetData(second);
         check('cut between two records', Utils.decodeChangesetData(upToSecond).serializedMap.get(hero._serializeId).props.level == 1);
+
+    }
+
+    static function decodingSameAsBefore():Void {
+
+        var inputs:Array<{name:String, raw:String}> = [];
+        inputs.push({name: 'reference save', raw: readFile('golden/hero-1.save')});
+
+        // Many appends, of models that change and of new models
+        final hero = sampleHero();
+        final watch = startWatch(hero);
+        for (i in 0...200) {
+            hero.level = i;
+            hero.name = 'n:' + i + ':é';
+            if (i % 7 == 0) {
+                final weapon = new Weapon();
+                weapon.label = '3:abc' + i;
+                weapon.damage = i;
+                hero.spare = weapon;
+            }
+            backend.advance(1);
+        }
+        final long = watch.stored();
+        check('many records', watch.changesets.length > 100);
+        inputs.push({name: 'many appends', raw: long});
+
+        // A short save cut at every length
+        final small = sampleHero();
+        final smallWatch = startWatch(small);
+        small.level = 1;
+        backend.advance(1);
+        small.weapon.damage = 5;
+        backend.advance(1);
+        final short = smallWatch.stored();
+        var differing = 0;
+        var firstDiffering = -1;
+        for (length in 0...short.length + 1) {
+            if (decodeOutcome(false, short.substr(0, length)) != decodeOutcome(true, short.substr(0, length))) {
+                differing++;
+                if (firstDiffering == -1) firstDiffering = length;
+            }
+        }
+        same('a short save cut at every length', '$differing differ, first at $firstDiffering', '0 differ, first at -1');
+
+        // The long one cut around the ends of its records
+        var cuts = 0;
+        var position = 0;
+        differing = 0;
+        while (position < long.length && cuts < 60) {
+            final colon = long.indexOf(':', position);
+            final end = colon + 1 + Std.parseInt(long.substring(position, colon));
+            for (length in [colon, colon + 1, end - 1, end, end + 1]) {
+                if (decodeOutcome(false, long.substr(0, length)) != decodeOutcome(true, long.substr(0, length))) differing++;
+            }
+            position = end;
+            cuts++;
+        }
+        same('the long save cut around its records', '$differing differ', '0 differ');
+
+        for (text in ['', ':', '5:', 'abc', 'x:abc', '3:abc', '0:', '0:0:', '-1:abc', '3:abc2', ' 3:abc', '99999:abc', '1:a:', '::', 'é:é']) {
+            inputs.push({name: 'text "$text"', raw: text});
+        }
+        for (input in inputs) {
+            same(input.name, decodeOutcome(false, input.raw), decodeOutcome(true, input.raw));
+        }
+        check('the reference save is read', decodeOutcome(false, inputs[0].raw) != 'throws');
+        check('the long save is read', decodeOutcome(false, long) != 'throws');
+
+    }
+
+    /** What decoding gives, as a text that two decoders can be compared on. */
+    static function decodeOutcome(asBefore:Bool, raw:String):String {
+
+        try {
+            final decoded = asBefore ? decodeAsBefore(raw) : Utils.decodeChangesetData(raw);
+            final ids = keys(decoded.serializedMap);
+            ids.sort(Reflect.compare);
+            final parts = [haxe.Serializer.run(decoded.serialized)];
+            for (id in ids) parts.push(haxe.Serializer.run(decoded.serializedMap.get(id)));
+            return parts.join('\n');
+        }
+        catch (e:Dynamic) {
+            return 'throws';
+        }
+
+    }
+
+    /**
+     * `Utils.decodeChangesetData` as it was when every record read made a
+     * copy of the rest of the text. Kept to compare the two.
+     */
+    static function decodeAsBefore(rawData:String) {
+
+        var serializedMap:Map<String,{ id:String, type:String, props:Dynamic }> = new Map();
+        var rootInfo = null;
+        var changesetData:Array<String> = [];
+
+        while (true) {
+            var colonIndex = rawData.indexOf(':');
+            if (colonIndex == -1) break;
+
+            var len = Std.parseInt(rawData.substr(0, colonIndex));
+            var dataPart:String = rawData.substr(colonIndex + 1, len);
+            changesetData.push(dataPart);
+
+            rawData = rawData.substr(colonIndex + 1 + len);
+        }
+
+        var i = changesetData.length - 1;
+        while (i >= 0) {
+            var data = changesetData[i];
+
+            if (i == 0) {
+                var u = new haxe.Unserializer(data);
+                rootInfo = u.unserialize();
+                var changesetSerializedMap:Map<String,{ id:String, type:String, props:Dynamic }> = u.unserialize();
+                for (item in changesetSerializedMap) {
+                    var id = item.id;
+                    if (!serializedMap.exists(id)) {
+                        serializedMap.set(id, item);
+                    }
+                }
+            }
+            else {
+                var u = new haxe.Unserializer(data);
+                var toAppend:Array<{ id:String, type:String, props:Dynamic }> = u.unserialize();
+                for (item in toAppend) {
+                    var id = item.id;
+                    if (!serializedMap.exists(id)) {
+                        serializedMap.set(id, item);
+                    }
+                }
+            }
+
+            i--;
+        }
+
+        return {
+            serialized: rootInfo,
+            serializedMap: serializedMap
+        };
 
     }
 
