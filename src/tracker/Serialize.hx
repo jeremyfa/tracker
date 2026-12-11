@@ -150,8 +150,17 @@ class Serialize {
                             fieldName = fieldName.charAt(prefixLen).toLowerCase() + fieldName.substr(prefixLen + 1);
                         }
 
-                        var originalValue = Extensions.getProperty(value, fieldRealName);
-                        var val = serializeValue(originalValue);
+                        var originalValue:Dynamic = Extensions.getProperty(value, fieldRealName);
+                        var val:Dynamic;
+                        if (originalValue != null && Reflect.hasField(fieldInfo, 'serializePlain')) {
+                            // An array of numbers, booleans or strings (told by the macro): what its
+                            // items would be turned into one by one is what they are, so it is copied at once
+                            var plain:Array<Dynamic> = originalValue;
+                            val = plain.copy();
+                        }
+                        else {
+                            val = serializeValue(originalValue);
+                        }
                         Reflect.setField(result.props, fieldName, val);
                     }
                 }

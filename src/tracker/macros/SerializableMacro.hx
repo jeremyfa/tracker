@@ -122,6 +122,16 @@ class SerializableMacro {
                         });
                     }
 
+                    // An array of plain values is copied at once when its object is serialized,
+                    // instead of its items being looked at one by one
+                    if (t != null && hasSerializeMeta(field) && isArrayOfPlainValues(t)) {
+                        field.meta.push({
+                            name: 'serializePlain',
+                            params: [],
+                            pos: field.pos
+                        });
+                    }
+
                     // Gather enum type info if relevant
                     var enumType = t != null ? resolveEnumTypeIfRelevant(t) : null;
                     if (enumType != null) {
@@ -413,6 +423,66 @@ class SerializableMacro {
         }
 
         return type;
+
+    }
+
+    /**
+     * Whether a type is an array of numbers, booleans or strings: an
+     * `Array`, or anything that is one underneath (a read only array, an
+     * abstract over an array). A type that cannot be told is not one.
+     */
+    static function isArrayOfPlainValues(t:ComplexType):Bool {
+
+        try {
+            var type = Context.resolveType(t, Context.currentPos());
+            var guard = 0;
+            while (type != null && guard++ < 16) {
+                switch type {
+                    case TInst(c, params):
+                        if (c.toString() != 'Array' || params.length != 1) return false;
+                        return isPlainValue(params[0]);
+                    case TAbstract(a, params):
+                        var abstractType = a.get();
+                        if (abstractType.meta.has(':coreType')) return false;
+                        type = haxe.macro.TypeTools.applyTypeParameters(abstractType.type, abstractType.params, params);
+                    case TType(_, _) | TLazy(_) | TMono(_):
+                        var followed = Context.follow(type, true);
+                        if (followed == type) return false;
+                        type = followed;
+                    default:
+                        return false;
+                }
+            }
+        }
+        catch (e:Dynamic) {}
+        return false;
+
+    }
+
+    static function isPlainValue(type:haxe.macro.Type):Bool {
+
+        var guard = 0;
+        while (type != null && guard++ < 16) {
+            switch type {
+                case TInst(c, _):
+                    return c.toString() == 'String';
+                case TAbstract(a, params):
+                    var abstractType = a.get();
+                    if (abstractType.meta.has(':coreType')) {
+                        var name = a.toString();
+                        return name == 'Int' || name == 'Float' || name == 'Bool';
+                    }
+                    // (an enum abstract over a number or a string, a color...)
+                    type = haxe.macro.TypeTools.applyTypeParameters(abstractType.type, abstractType.params, params);
+                case TType(_, _) | TLazy(_) | TMono(_):
+                    var followed = Context.follow(type, true);
+                    if (followed == type) return false;
+                    type = followed;
+                default:
+                    return false;
+            }
+        }
+        return false;
 
     }
 

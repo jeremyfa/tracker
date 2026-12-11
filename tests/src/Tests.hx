@@ -27,6 +27,7 @@ class Tests {
     static function main() {
 
         run('round trip of every kind of field', roundTrip);
+        run('arrays of plain values are copied at once and written as before', plainArrays);
         run('shared references and cycles', sharedAndCycles);
         run('an append holds the models that changed, and only them', appendHoldsChanges);
         run('a new model is appended with the one that holds it', appendNewModel);
@@ -51,6 +52,57 @@ class Tests {
     }
 
 /// Tests
+
+    static function plainArrays():Void {
+
+        // What the macro tells of each field: only an array of numbers, booleans or strings is copied at once
+        final marked = new Map<String,Bool>();
+        for (type in ([Track, Hero] : Array<Class<Dynamic>>)) {
+            final meta = haxe.rtti.Meta.getFields(type);
+            for (name in Reflect.fields(meta)) {
+                if (!Reflect.hasField(Reflect.field(meta, name), 'serializePlain')) continue;
+                var plain = name;
+                if (StringTools.startsWith(plain, 'unobserved')) plain = plain.charAt(10).toLowerCase() + plain.substr(11);
+                marked.set(plain, true);
+            }
+        }
+        for (name in ['points', 'ids', 'tints', 'laps', 'tags', 'scores', 'frozen', 'weights', 'flags']) check('$name is copied at once', marked.exists(name));
+        for (name in ['kinds', 'rows', 'gaps', 'crew', 'loose', 'any', 'friends', 'byName', 'weapon', 'level', 'name']) check('$name is not', !marked.exists(name));
+
+        final track = new Track();
+        track.points = [0.5, -2, 1e10];
+        track.ids = ['a', 'b "quoted"', ''];
+        track.tints = [RED, BLUE];
+        track.laps = [3, 2, 1];
+        track.kinds = [MAGE, WARRIOR];
+        track.rows = [[1, 2], [], [3]];
+        track.gaps = [1, null, 3];
+        final crew = new Weapon();
+        crew.label = 'Oar';
+        track.crew = [crew];
+        // An array that may hold anything is looked at item by item, whatever it holds today
+        track.loose = [1, 2, crew];
+        track.any = [1, 'two', 3.5];
+        final data = fullData(track);
+
+        final loaded = new Track();
+        check('loads', SerializeModel.loadFromData(loaded, data));
+        final points:Array<Float> = loaded.points;
+        check('points', points.join(',') == [0.5, -2, 1e10].join(','));
+        check('ids', loaded.ids.join('|') == 'a|b "quoted"|');
+        check('tints', loaded.tints.length == 2 && loaded.tints[0] == RED && loaded.tints[1] == BLUE);
+        check('laps', loaded.laps.join(',') == '3,2,1');
+        check('kinds', loaded.kinds.length == 2 && loaded.kinds[0] == MAGE);
+        check('rows', loaded.rows.length == 3 && loaded.rows[0].join(',') == '1,2' && loaded.rows[2].join(',') == '3');
+        check('gaps', loaded.gaps.length == 3 && loaded.gaps[1] == null && loaded.gaps[2] == 3);
+        check('crew', loaded.crew.length == 1 && loaded.crew[0].label == 'Oar');
+        check('loose', loaded.loose.length == 3 && loaded.loose[0] == 1 && Std.isOfType(loaded.loose[2], Weapon) && loaded.loose[2] == loaded.crew[0]);
+        check('any', loaded.any.length == 3 && loaded.any[1] == 'two' && loaded.any[2] == 3.5);
+
+        // The text is the one the items written one by one gave: an array of three numbers
+        check('written as an array of its items', data.indexOf('ai3i2i1h') != -1);
+
+    }
 
     static function roundTrip():Void {
 

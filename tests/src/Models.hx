@@ -56,3 +56,37 @@ class Weapon extends Model {
     @serialize public var owner:Hero = null;
 
 }
+
+/** A list of numbers under a name of its own. */
+abstract Points(Array<Float>) from Array<Float> to Array<Float> {}
+
+/** A number under a name of its own. */
+enum abstract Tint(Int) from Int to Int {
+    var RED = 1;
+    var BLUE = 2;
+}
+
+/** A model whose arrays are, or are not, arrays of plain values. */
+class Track extends Model {
+
+    @serialize public var points:Points = [];
+
+    @serialize public var ids:haxe.ds.ReadOnlyArray<String> = [];
+
+    @serialize public var tints:Array<Tint> = [];
+
+    @observe @serialize public var laps:Array<Int> = [];
+
+    @serialize public var kinds:Array<Kind> = [];
+
+    @serialize public var rows:Array<Array<Int>> = [];
+
+    @serialize public var gaps:Array<Null<Int>> = [];
+
+    @serialize public var crew:Array<Weapon> = [];
+
+    @serialize public var loose:Array<Dynamic> = [];
+
+    @serialize public var any:Array<Any> = [];
+
+}
