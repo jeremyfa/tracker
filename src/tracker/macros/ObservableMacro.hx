@@ -755,7 +755,57 @@ class ObservableMacro {
         }
         newFields.push(invalidateField);
 
-        newFields.push(field);
+        if (isProp) {
+            newFields.push(field);
+        }
+        else {
+            // A plain variable is a property with a getter and a setter in a real build.
+            // It is one here too, so that an interface that declares it as such is still
+            // implemented. The accessors only read and write the variable.
+            // (the field itself is kept, so that it keeps the position of its name)
+            // (and the meta added has no width, so that pointing at the field does not find it)
+            var fieldInfos = Context.getPosInfos(field.pos);
+            if (field.meta == null) field.meta = [];
+            field.meta.push({
+                name: ':isVar',
+                params: [],
+                pos: Context.makePosition({file: fieldInfos.file, min: fieldInfos.min, max: fieldInfos.min})
+            });
+            field.kind = FProp('get', 'set', type, expr);
+            newFields.push(field);
+            newFields.push({
+                pos: pos,
+                name: 'get_' + fieldName,
+                kind: FFun({
+                    args: [],
+                    ret: type,
+                    expr: macro return this.$fieldName
+                }),
+                access: [APrivate],
+                doc: '',
+                meta: [{
+                    name: ':noCompletion',
+                    params: [],
+                    pos: pos
+                }]
+            });
+            newFields.push({
+                pos: pos,
+                name: 'set_' + fieldName,
+                kind: FFun({
+                    args: [{name: 'value', type: type}],
+                    ret: type,
+                    expr: macro return this.$fieldName = value
+                }),
+                access: [APrivate],
+                doc: '',
+                meta: [{
+                    name: ':noCompletion',
+                    params: [],
+                    pos: pos
+                }]
+            });
+        }
 
         var unobservedField = {
             pos: pos,

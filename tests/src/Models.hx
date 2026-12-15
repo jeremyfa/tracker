@@ -90,3 +90,22 @@ class Track extends Model {
     @serialize public var any:Array<Any> = [];
 
 }
+
+/** What has a title. An observed field is a property with a getter and a setter: an interface names it that way. */
+interface Titled {
+
+    var title(get, set):String;
+
+}
+
+/**
+ * A model whose serialized field is the one an interface asks for. It
+ * has to compile in a build, and to be typed the way an editor types it
+ * for its completion (`-D completion`), where the fields are simpler.
+ */
+class Chapter extends Model implements Titled {
+
+    @serialize public var title:String = null;
+
+}
+
